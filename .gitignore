@@ -1,0 +1,16 @@
+node_modules/
+coverage/
+lcov.info
+.DS_Store
+*.log
+
+# Raw lists and built databases are never committed (raw lists live on an
+# external drive, the built DuckDB next to them)
+*.duckdb
+*.duckdb.wal
+*.csv
+*.csv.gz
+*.parquet
+
+# Test workspace
+.test-home/

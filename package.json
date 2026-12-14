@@ -1,0 +1,33 @@
+{
+    "name": "web-tc-toolkit",
+    "version": "0.1.0",
+    "type": "module",
+    "description": "FlowMCP add-on: the full history of the daily Tranco top sites lists (top one million registrable domains, since 2019) as one local DuckDB file — rank history of a domain, competitors side by side, many domains on one day, top lists per ending, climbers and newcomers, offline and without a server; extended day by day",
+    "main": "src/index.mjs",
+    "license": "MIT",
+    "author": "FlowMCP",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/FlowMCP/web-tc-toolkit.git"
+    },
+    "bugs": {
+        "url": "https://github.com/FlowMCP/web-tc-toolkit/issues"
+    },
+    "homepage": "https://github.com/FlowMCP/web-tc-toolkit#readme",
+    "engines": {
+        "node": ">=22.0.0"
+    },
+    "scripts": {
+        "test": "node --test 'tests/public-methods/*.test.mjs'",
+        "test:coverage:src": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info 'tests/public-methods/*.test.mjs'",
+        "test:duck": "node tests/integration/tc-duck.mjs"
+    },
+    "peerDependencies": {
+        "@duckdb/node-api": ">=1.4.0"
+    },
+    "peerDependenciesMeta": {
+        "@duckdb/node-api": {
+            "optional": true
+        }
+    }
+}
