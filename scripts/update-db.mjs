@@ -3,8 +3,8 @@
 // Usage (every value comes from the environment and is required):
 //   TRANCO_DUCK_MODULE     absolute path to the @duckdb/node-api entry file (lib/index.js)
 //   TRANCO_RAW_DIR         raw folder written by scripts/download-lists.mjs
-//   TRANCO_DB              the database file, e.g. <drive>/data/tc/db/tc-ranks.duckdb
-//   TRANCO_STAGE           scratch database file next to it, e.g. <drive>/data/tc/work/stage.duckdb
+//   TRANCO_DB              the database file on the local disk, e.g. ~/.flowmcp/data/tc/tc-ranks.duckdb
+//   TRANCO_STAGE           scratch database file on the drive, e.g. <drive>/data/tc/work/stage.duckdb
 //   TRANCO_TEMP            DuckDB spill folder, e.g. <drive>/data/tc/work/tmp
 //   TRANCO_MEMORY_LIMIT    DuckDB memory_limit, e.g. 1GB
 //   TRANCO_THREADS         DuckDB threads, e.g. 1

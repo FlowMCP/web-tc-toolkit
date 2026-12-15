@@ -40,10 +40,11 @@ database needs it. The toolkit itself has no dependencies.
 |-------|---------|
 | `<drive>/data/tc/raw/<YYYY>/<YYYY-MM-DD>.csv.gz` | the list of a day, `rank,domain`, about 9.6 MB gzipped |
 | `<drive>/data/tc/raw/<YYYY>/<YYYY-MM-DD>.json` | what Tranco said about the day: list id, providers, window, rows; written last, marks a finished day |
-| `<drive>/data/tc/db/tc-ranks.duckdb` | the database the tools read |
-| `<drive>/data/tc/work/` | scratch database and DuckDB spill files |
-| `~/.flowmcp/data/tc` | link to the `db` folder; `~/.flowmcp/resources/tc` links to it |
+| `<drive>/data/tc/work/` | scratch database and DuckDB spill files of an update |
+| `~/.flowmcp/data/tc/tc-ranks.duckdb` | the database the tools read, a real file on the local disk; `~/.flowmcp/resources/tc` links to `../data/tc` |
 
+Raw lists and scratch files stay on an external drive; the database lies on the
+local disk, so the tools answer without the drive. Only an update needs both.
 The repository holds code only; raw lists and databases are never committed.
 
 ### Tables
@@ -81,11 +82,11 @@ domains had another rank and about 20 000 domains were new.
 ### Size
 
 About 3.4 MB per day plus the names (about 12 bytes each, some 20 000 new names
-per day). Estimated from these measurements, the full history from 2019-02-18
-comes to roughly 10 GB; each further
-year adds about 1.3 GB. The raw lists take about 9.6 MB per day (27 GB for the
-full history) and are kept so the database can be rebuilt without asking
-Tranco again.
+per day). Built from 2019-02-18 to 2026-12-14 (2 857 days, none missing), the
+file holds 2.857 billion ranks of 8.2 million names in 10.2 GB, about 3.6 MB per
+day; each further year adds about 1.3 GB. The raw lists take about 9.6 MB per
+day (26 GiB for that range) and are kept so the database can be rebuilt without
+asking Tranco again.
 
 ### Updates
 
@@ -109,14 +110,15 @@ taskpolicy -c background nice -n 19 node scripts/download-lists.mjs
 One request per second at most (the API limit; `TRANCO_GAP_MS` below 1000 is
 refused). Days that already have a `.json` are skipped, so the same command
 resumes after a stop and fetches only new days later. Throttled, a day takes
-10 to 30 seconds; the full history about half a day.
+10 to 70 seconds depending on the load of the machine; the full history took
+about twelve hours with downloading and loading side by side.
 
 ## Update the database
 
 ```bash
 TRANCO_DUCK_MODULE=/path/node_modules/@duckdb/node-api/lib/index.js \
 TRANCO_RAW_DIR=/Volumes/<drive>/data/tc/raw \
-TRANCO_DB=/Volumes/<drive>/data/tc/db/tc-ranks.duckdb \
+TRANCO_DB=$HOME/.flowmcp/data/tc/tc-ranks.duckdb \
 TRANCO_STAGE=/Volumes/<drive>/data/tc/work/stage.duckdb \
 TRANCO_TEMP=/Volumes/<drive>/data/tc/work/tmp \
 TRANCO_MEMORY_LIMIT=1GB TRANCO_THREADS=1 \
