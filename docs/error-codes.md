@@ -54,6 +54,7 @@ thrown: `TrancoHealth.check` returns a red report with a `situation` instead.
 | TRANCO-QUERY-010 | `from` is after `to` (movers: not before) |
 | TRANCO-QUERY-011 | day outside the stored lists, or no list within 31 days before it |
 | TRANCO-QUERY-012 | day is not `YYYY-MM-DD` (or `first` / `latest` where allowed) |
+| TRANCO-QUERY-013 | search word is not 2..63 letters, digits or hyphens (no dots, at least one letter or digit) |
 
 ## Health — `TRANCO-HEALTH-*` (`TrancoHealth`)
 

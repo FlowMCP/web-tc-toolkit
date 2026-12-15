@@ -193,6 +193,92 @@ describe( 'TrancoQuery.top', () => {
 } )
 
 
+describe( 'TrancoQuery.search', () => {
+    const PUNYCODE = /^SELECT id, domain FROM domains WHERE contains\( domain, 'xn--' \)/
+    const encodedNames = [
+        { id: '50', domain: 'xn--getrnke-shop-jcb.de' },
+        { id: '51', domain: 'xn--allestrungen-9ib.de' },
+        { id: '52', domain: 'xn--a.de' }
+    ]
+    const searchConnection = ( { hits, names, total } ) => queryConnection( { extra: [
+        [ PUNYCODE, encodedNames ],
+        [ /^WITH c AS MATERIALIZED/, [ { kind: 'summary', domain: null, rank: null, names: String( names ), total: String( total ) } ].concat( hits ) ]
+    ] } )
+
+    it( 'searches the word, its umlaut form and decoded punycode names, best rank first', async () => {
+        const hits = [
+            { kind: 'hit', domain: 'getraenke-news.de', rank: 9000, names: null, total: null },
+            { kind: 'hit', domain: 'xn--getrnke-shop-jcb.de', rank: 300, names: null, total: null }
+        ]
+        const connection = searchConnection( { hits, names: 40, total: 6 } )
+        const result = await TrancoQuery.search( { connection, word: 'getraenke', day: 'latest', limit: 2 } )
+        assert.equal( result.word, 'getraenke' )
+        assert.equal( result.day, '2026-11-10' )
+        assert.equal( result.suffix, null )
+        assert.deepEqual( result.searchedForms, [ { form: 'getraenke', kind: 'typed' }, { form: 'getränke', kind: 'umlauts' } ] )
+        assert.equal( result.punycodeNames, 3 )
+        assert.equal( result.namesInHistory, 40 )
+        assert.equal( result.total, 6 )
+        assert.equal( result.truncated, true )
+        assert.deepEqual( result.results, [
+            { rank: 300, domain: 'xn--getrnke-shop-jcb.de', unicode: 'getränke-shop.de', matchedForm: 'getränke' },
+            { rank: 9000, domain: 'getraenke-news.de', unicode: 'getraenke-news.de', matchedForm: 'getraenke' }
+        ] )
+        const sql = connection.statements.at( -1 ).sql
+        assert.match( sql, /NOT contains\( domain, 'xn--' \) AND \( contains\( domain, 'getraenke' \) \)/ )
+        assert.match( sql, /UNION ALL SELECT id, domain FROM domains WHERE id IN \( 50 \)/ )
+        assert.match( sql, /r\.day = DATE '2026-11-10'/ )
+        assert.match( sql, /ORDER BY rank LIMIT 2/ )
+    } )
+
+    it( 'folds case, searches the transliteration in plain names and keeps one ending', async () => {
+        const hits = [ { kind: 'hit', domain: 'xn--allestrungen-9ib.de', rank: 128276, names: null, total: null } ]
+        const connection = searchConnection( { hits, names: 6, total: 1 } )
+        const result = await TrancoQuery.search( { connection, word: '  Störungen ', day: '2026-11-05', suffix: 'de', limit: 10 } )
+        assert.equal( result.word, 'störungen' )
+        assert.equal( result.day, '2026-11-04' )
+        assert.equal( result.requestedDay, '2026-11-05' )
+        assert.equal( result.suffix, 'de' )
+        assert.deepEqual( result.searchedForms.map( ( item ) => item.kind ), [ 'typed', 'transliteration' ] )
+        assert.equal( result.truncated, false )
+        assert.deepEqual( result.results, [ { rank: 128276, domain: 'xn--allestrungen-9ib.de', unicode: 'allestörungen.de', matchedForm: 'störungen' } ] )
+        const [ encodedSql, mainSql ] = connection.statements.slice( -2 ).map( ( statement ) => statement.sql )
+        assert.match( encodedSql, /LIKE '%\.de'/ )
+        assert.match( mainSql, /AND \( contains\( domain, 'stoerungen' \) \) AND domain LIKE '%\.de'/ )
+        assert.doesNotMatch( mainSql, /contains\( domain, 'störungen' \)/ )
+        assert.match( mainSql, /id IN \( 51 \)/ )
+    } )
+
+    it( 'answers no hit with total 0 and searches no plain names for a word without a latin form', async () => {
+        const plain = await TrancoQuery.search( { connection: searchConnection( { hits: [], names: 0, total: 0 } ), word: 'nirgends', day: 'latest', limit: 50 } )
+        assert.equal( plain.total, 0 )
+        assert.equal( plain.namesInHistory, 0 )
+        assert.equal( plain.truncated, false )
+        assert.deepEqual( plain.results, [] )
+        const connection = searchConnection( { hits: [], names: 0, total: 0 } )
+        const cyrillic = await TrancoQuery.search( { connection, word: 'москва', day: 'latest', suffix: null, limit: 50 } )
+        assert.deepEqual( cyrillic.searchedForms, [ { form: 'москва', kind: 'typed' } ] )
+        assert.equal( cyrillic.suffix, null )
+        const sql = connection.statements.at( -1 ).sql
+        assert.match( sql, /AND \( FALSE \)/ )
+        assert.doesNotMatch( sql, /UNION ALL SELECT id, domain FROM domains WHERE id IN/ )
+    } )
+
+    it( 'refuses a word that is no part of a name and wrong settings', async () => {
+        const connection = queryConnection()
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 'a', day: 'latest', limit: 5 } ), /TRANCO-QUERY-013/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 'getraenke.de', day: 'latest', limit: 5 } ), /TRANCO-QUERY-013/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: '--', day: 'latest', limit: 5 } ), /TRANCO-QUERY-013/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 42, day: 'latest', limit: 5 } ), /TRANCO-QUERY-013: .*got "42"/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 'shop', day: 'latest', suffix: '.de', limit: 5 } ), /TRANCO-QUERY-005/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 'shop', day: 'latest', limit: 1001 } ), /TRANCO-QUERY-006/ )
+        await assert.rejects( () => TrancoQuery.search( { connection, word: 'shop', day: '2027-01-01', limit: 5 } ), /TRANCO-QUERY-011/ )
+        await assert.rejects( () => TrancoQuery.search( { connection: queryConnection( { days: [] } ), word: 'shop', day: 'latest', limit: 5 } ), /TRANCO-QUERY-007/ )
+        await assert.rejects( () => TrancoQuery.search( { connection: {}, word: 'shop', day: 'latest', limit: 5 } ), /TRANCO-QUERY-001/ )
+    } )
+} )
+
+
 describe( 'TrancoQuery.movers', () => {
     const moverRows = [ [ /FULL OUTER JOIN/, [
         { domain: 'aufsteiger.de', rank_from: '20000', rank_to: '10000', total: '2' },

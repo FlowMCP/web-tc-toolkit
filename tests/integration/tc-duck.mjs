@@ -24,9 +24,10 @@ const rawDir = join( home, 'raw' )
 const SIZE = 60
 
 // Domain n has rank n on the first day; every day two neighbours swap and one
-// newcomer replaces the last place, so names, ids and ranks all move.
+// newcomer replaces the last place, so names, ids and ranks all move. Place 59
+// holds a name with an umlaut in punycode (allestörungen.de).
 const listOf = ( { dayIndex } ) => {
-    const names = Array.from( { length: SIZE }, ( _, index ) => `site${index + 1}.de` )
+    const names = Array.from( { length: SIZE }, ( _, index ) => index === SIZE - 2 ? 'xn--allestrungen-9ib.de' : `site${index + 1}.de` )
     const swapped = names
         .map( ( name, index ) => {
             const pair = ( dayIndex % ( SIZE - 2 ) )
@@ -131,6 +132,18 @@ assert.equal( top.total, 1 )
 assert.equal( top.results[ 0 ].rank, SIZE )
 const entered = await TrancoQuery.movers( { connection: second.connection, from: '2019-02-18', to: 'latest', direction: 'entered', measure: 'places', band: SIZE, limit: 10 } )
 assert.equal( entered.results[ 0 ].domain.startsWith( 'new' ), true )
+const umlaut = await TrancoQuery.search( { connection: second.connection, word: 'Störungen', day: 'latest', limit: 5 } )
+assert.deepEqual( umlaut.searchedForms.map( ( item ) => item.form ), [ 'störungen', 'stoerungen' ] )
+assert.equal( umlaut.total, 1 )
+assert.deepEqual( umlaut.results.map( ( item ) => `${item.domain}|${item.unicode}` ), [ 'xn--allestrungen-9ib.de|allestörungen.de' ] )
+const sites = await TrancoQuery.search( { connection: second.connection, word: 'site1', day: 'latest', suffix: 'de', limit: 3 } )
+assert.equal( sites.namesInHistory, 11 )
+assert.equal( sites.total, 11 )
+assert.equal( sites.truncated, true )
+assert.equal( sites.results.length, 3 )
+assert.deepEqual( sites.results.map( ( item ) => item.rank ), sites.results.map( ( item ) => item.rank ).slice().sort( ( left, right ) => left - right ) )
+const nothing = await TrancoQuery.search( { connection: second.connection, word: 'nirgends', day: '2019-02-18', limit: 5 } )
+assert.equal( `${nothing.total}/${nothing.namesInHistory}/${nothing.results.length}`, '0/0/0' )
 close( second )
 
 // Health on the real file.

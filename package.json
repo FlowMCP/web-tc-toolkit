@@ -1,8 +1,8 @@
 {
     "name": "web-tc-toolkit",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "type": "module",
-    "description": "FlowMCP add-on: the full history of the daily Tranco top sites lists (top one million registrable domains, since 2019) as one local DuckDB file — rank history of a domain, competitors side by side, many domains on one day, top lists per ending, climbers and newcomers, offline and without a server; extended day by day",
+    "description": "FlowMCP add-on: the full history of the daily Tranco top sites lists (top one million registrable domains, since 2019) as one local DuckDB file — rank history of a domain, competitors side by side, many domains on one day, top lists per ending, domains with a word in their name, climbers and newcomers, offline and without a server; extended day by day",
     "main": "src/index.mjs",
     "license": "MIT",
     "author": "FlowMCP",

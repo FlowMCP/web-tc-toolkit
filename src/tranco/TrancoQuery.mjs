@@ -1,3 +1,4 @@
+import { domainToUnicode } from 'node:url'
 import { TrancoCalendar } from './TrancoCalendar.mjs'
 
 
@@ -15,9 +16,19 @@ import { TrancoCalendar } from './TrancoCalendar.mjs'
 // A day without a list (Tranco skipped it) is answered with the closest
 // earlier day that has one; the result names the day used.
 //
+// The lists hold names with umlauts and other letters in punycode
+// (allestörungen.de is xn--allestrungen-9ib.de), so `search` reads such names
+// in their Unicode form and also tries the German transliteration of a word.
+//
 
 const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
 const SUFFIX_PATTERN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/
+const WORD_PATTERN = /^[\p{L}\p{M}\p{N}-]{2,63}$/u
+const WORD_CORE = /[\p{L}\p{N}]/u
+const ASCII_FORM = /^[a-z0-9-]+$/
+const PUNYCODE_MARK = 'xn--'
+const TRANSLITERATION = [ [ 'ä', 'ae' ], [ 'ö', 'oe' ], [ 'ü', 'ue' ], [ 'ß', 'ss' ] ]
+const UMLAUTS = [ [ 'ae', 'ä' ], [ 'oe', 'ö' ], [ 'ue', 'ü' ] ]
 const INTERVALS = [ 'day', 'week', 'month' ]
 const DIRECTIONS = [ 'climbers', 'fallers', 'entered', 'left' ]
 const MEASURES = [ 'places', 'ratio' ]
@@ -195,6 +206,99 @@ ORDER BY r.rank LIMIT ${limit} OFFSET ${offset}`
         const result = { day: picked.used, requestedDay: picked.requested, suffix: suffix === undefined ? null : suffix, total, offset, results }
 
         return result
+    }
+
+
+    // Domains of one day whose name contains a word, best rank first. The names
+    // are searched first (plain names in SQL, punycode names after decoding to
+    // Unicode), then the ranks of the matching names on that day are read.
+    static async search( { connection, word, day, suffix, limit } ) {
+        TrancoQuery.#assertConnection( { connection } )
+        const { text } = TrancoQuery.#readWord( { word } )
+        TrancoQuery.#assertSuffix( { suffix } )
+        TrancoQuery.#assertPage( { limit, offset: 0 } )
+        const { coverage } = await TrancoQuery.#load( { connection } )
+        const picked = TrancoQuery.#pickDay( { coverage, day, name: 'day' } )
+        const { forms } = TrancoQuery.#wordForms( { text } )
+        const suffixFilter = TrancoQuery.#suffixClause( { suffix, column: 'domain' } )
+        const { rows: encodedRows } = await TrancoQuery.#read( {
+            connection,
+            sql: `SELECT id, domain FROM domains WHERE contains( domain, '${PUNYCODE_MARK}' ) ${suffixFilter}`
+        } )
+        const unicodeOf = encodedRows
+            .reduce( ( map, row ) => {
+                const unicode = domainToUnicode( row.domain )
+                map.set( row.domain, { id: Number( row.id ), unicode: unicode === '' ? row.domain : unicode } )
+
+                return map
+            }, new Map() )
+        const encodedIds = Array.from( unicodeOf.values() )
+            .filter( ( entry ) => forms.some( ( item ) => entry.unicode.includes( item.form ) ) )
+            .map( ( entry ) => entry.id )
+        const plainMatch = forms
+            .filter( ( item ) => ASCII_FORM.test( item.form ) )
+            .map( ( item ) => `contains( domain, '${item.form}' )` )
+        const plainRows = `SELECT id, domain FROM domains WHERE NOT contains( domain, '${PUNYCODE_MARK}' ) AND ( ${plainMatch.length === 0 ? 'FALSE' : plainMatch.join( ' OR ' )} ) ${suffixFilter}`
+        const encodedPart = encodedIds.length === 0 ? '' : `\nUNION ALL SELECT id, domain FROM domains WHERE id IN ( ${encodedIds.join( ', ' )} )`
+        const { rows } = await TrancoQuery.#read( {
+            connection,
+            sql: `WITH c AS MATERIALIZED ( ${plainRows}${encodedPart} ),
+h AS MATERIALIZED ( SELECT c.domain, r.rank FROM daily_ranks r JOIN c ON c.id = r.domain_id WHERE r.day = DATE '${picked.used}' )
+SELECT 'summary' AS kind, NULL AS domain, NULL AS rank, ( SELECT count( * ) FROM c ) AS names, ( SELECT count( * ) FROM h ) AS total
+UNION ALL ( SELECT 'hit' AS kind, domain, rank, NULL AS names, NULL AS total FROM h ORDER BY rank LIMIT ${limit} )`
+        } )
+        const summary = rows.find( ( row ) => row.kind === 'summary' )
+        const results = rows
+            .filter( ( row ) => row.kind === 'hit' )
+            .map( ( row ) => {
+                const encoded = unicodeOf.get( row.domain )
+                const unicode = encoded === undefined ? row.domain : encoded.unicode
+                const matched = forms.find( ( item ) => unicode.includes( item.form ) )
+                const item = { rank: Number( row.rank ), domain: row.domain, unicode, matchedForm: matched.form }
+
+                return item
+            } )
+            .sort( ( left, right ) => left.rank - right.rank )
+        const total = Number( summary.total )
+        const result = {
+            word: text,
+            day: picked.used,
+            requestedDay: picked.requested,
+            suffix: suffix === undefined || suffix === null ? null : suffix,
+            searchedForms: forms,
+            punycodeNames: encodedRows.length,
+            namesInHistory: Number( summary.names ),
+            total,
+            limit,
+            truncated: total > results.length,
+            results
+        }
+
+        return result
+    }
+
+
+    // The word as typed, its German transliteration (ä -> ae) and the same word
+    // with umlauts (ae -> ä, every occurrence), each form once.
+    static #wordForms( { text } ) {
+        const transliteration = TRANSLITERATION
+            .reduce( ( result, [ letter, spelled ] ) => result.split( letter ).join( spelled ), text )
+        const umlauts = UMLAUTS
+            .reduce( ( result, [ spelled, letter ] ) => result.split( spelled ).join( letter ), text )
+        const forms = [ { form: text, kind: 'typed' }, { form: transliteration, kind: 'transliteration' }, { form: umlauts, kind: 'umlauts' } ]
+            .filter( ( item, index, list ) => list.findIndex( ( other ) => other.form === item.form ) === index )
+
+        return { forms }
+    }
+
+
+    static #readWord( { word } ) {
+        const text = typeof word === 'string' ? word.trim().normalize( 'NFC' ).toLowerCase() : ''
+        if( !WORD_PATTERN.test( text ) || !WORD_CORE.test( text ) ) {
+            throw new Error( `TRANCO-QUERY-013: word must be 2..63 letters, digits or hyphens without dots, got "${String( word ).slice( 0, 80 )}"` )
+        }
+
+        return { text }
     }
 
 

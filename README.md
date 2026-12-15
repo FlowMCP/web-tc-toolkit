@@ -3,15 +3,16 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-**Version:** 0.1.0
+**Version:** 0.2.0
 
 FlowMCP add-on for the **full history of the daily Tranco lists**: the one
 million most popular registrable domains of the world, one list per day since
 2019-02-18. Every list is downloaded once, kept as a raw file and loaded into a
 single local DuckDB file that grows month by month. The file answers how a
 domain developed over the years, how competitors compare, where hundreds of
-domains stand on one day, which domains lead per ending, and who climbed, fell,
-entered or left a top band, offline and without rate limits.
+domains stand on one day, which domains lead per ending, which domains carry a
+word in their name, and who climbed, fell, entered or left a top band, offline
+and without rate limits.
 
 The Tranco API itself keeps only the ranks of the last six weeks per domain;
 FlowMCP reads those live through the `trancoapi` schema. This toolkit is the
@@ -143,6 +144,7 @@ await TrancoQuery.history( { connection, domain: 'example.de', from: 'first', to
 await TrancoQuery.compare( { connection, domains: [ 'a.de', 'b.de' ], from: '2025-11-25', to: 'latest', interval: 'week' } )
 await TrancoQuery.snapshot( { connection, domains: [ 'a.de', 'b.com' ], day: 'latest', compareDay: '2025-11-25' } )
 await TrancoQuery.top( { connection, day: 'latest', suffix: 'de', limit: 50, offset: 0 } )
+await TrancoQuery.search( { connection, word: 'getraenke', day: 'latest', suffix: 'de', limit: 50 } )
 await TrancoQuery.movers( { connection, from: '2025-11-25', to: 'latest', direction: 'entered', measure: 'ratio', band: 100000, suffix: 'de', limit: 50 } )
 ```
 
@@ -153,9 +155,37 @@ await TrancoQuery.movers( { connection, from: '2025-11-25', to: 'latest', direct
 | `compare` | 2..10 domains with the same summary and series, most popular first |
 | `snapshot` | 1..500 domains on one day, optionally against a second day |
 | `top` | the top of a day, optionally of one ending, paged |
+| `search` | domains of a day whose name contains a word, best rank first, with the total of hits |
 | `movers` | `climbers`, `fallers`, `entered` or `left` a top band between two days, by `ratio` or `places` |
 
 Every answer that spans days names the providers per period in `sources`.
+
+### Word search
+
+`search` looks at the names first and at the ranks second: it searches all
+names of the history (8.2 million in the full file), then reads the ranks of
+the matching names on the requested day. The word is folded to lower case and
+may hold letters of any script, digits and hyphens (2..63 characters, no dots).
+
+The lists keep names with umlauts and other letters in punycode
+(`allestörungen.de` is `xn--allestrungen-9ib.de`), so a plain text search would
+miss them. `search` therefore
+
+- decodes every punycode name to Unicode before comparing, and compares plain
+  names as they are;
+- searches the word as typed, its German transliteration (`störungen` →
+  `stoerungen`, `straße` → `strasse`) and the word with umlauts (`getraenke` →
+  `getränke`, every `ae`, `oe`, `ue`).
+
+The answer names every searched form in `searchedForms`, the number of decoded
+punycode names, the names of the history with the word (`namesInHistory`), the
+hits of the day (`total`) and `truncated` when `limit` cut the list. Each hit
+gives `rank`, `domain` as listed, its `unicode` form and the `matchedForm`.
+
+Measured on the full file with one thread and 1 GB of memory: 2 to 6 seconds per
+search on a quiet machine, longer under heavy load. On the list of 2026-12-14,
+`getraenke` finds 6 domains (41 names in the history), `störungen` finds
+`allestörungen.de`, `allestörungen.at` and `bzga-essstoerungen.de`.
 
 ## Health
 
